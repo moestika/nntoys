@@ -39,6 +39,7 @@ export function DashboardPage() {
   const totalUnits = products.reduce((s, p) => s + p.stock, 0);
   const readySkus = products.filter((p) => p.stock > 0).length;
   const inventoryValue = products.reduce((s, p) => s + p.stock * p.sell_price, 0);
+  const inventoryCostValue = products.reduce((s, p) => s + p.stock * (p.cost_price || 0), 0);
 
   const now = new Date();
   const monthOrders = orders.filter((o) => {
@@ -112,7 +113,9 @@ export function DashboardPage() {
           <div className="mt-2 text-2xl font-black text-slate-900">
             {loading ? '...' : formatRupiah(inventoryValue)}
           </div>
-          <div className="text-xs text-slate-500 mt-1">Estimasi dari stok ready</div>
+          <div className="text-xs text-slate-500 mt-1">
+            Nilai kulak: <span className="font-semibold text-slate-700">{formatRupiah(inventoryCostValue)}</span>
+          </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-slate-200 p-5">
@@ -134,7 +137,7 @@ export function DashboardPage() {
           <div className="mt-2 text-2xl font-black text-slate-900">
             {loading ? '...' : formatRupiah(monthProfit)}
           </div>
-          <div className="text-xs text-slate-500 mt-1">Harga jual - diskon - modal</div>
+          <div className="text-xs text-slate-500 mt-1">Harga jual - diskon - kulak</div>
         </div>
       </div>
 

@@ -60,10 +60,13 @@ export function ProductsPage() {
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
-  // Stock Adjust Modal
+  // Stock Adjust / Kulakan Modal
   const [adjustProduct, setAdjustProduct] = useState<Product | null>(null);
   const [adjustType, setAdjustType] = useState<'IN' | 'OUT' | 'ADJUST'>('IN');
   const [adjustQty, setAdjustQty] = useState('1');
+  const [adjustCostPrice, setAdjustCostPrice] = useState('');
+  const [adjustSellPrice, setAdjustSellPrice] = useState('');
+  const [adjustPriceMode, setAdjustPriceMode] = useState<'average' | 'replace'>('average');
   const [adjustNote, setAdjustNote] = useState('');
   const [adjustSaving, setAdjustSaving] = useState(false);
 
@@ -214,17 +217,62 @@ export function ProductsPage() {
     const delta = adjustType === 'OUT' ? -qty : qty;
     setAdjustSaving(true);
     try {
+      const parsedNewCost =
+        adjustType === 'IN' && adjustCostPrice.trim() !== ''
+          ? Math.max(0, parseInt(adjustCostPrice, 10) || 0)
+          : null;
+      const parsedNewSell =
+        adjustType === 'IN' && adjustSellPrice.trim() !== ''
+          ? Math.max(0, parseInt(adjustSellPrice, 10) || 0)
+          : null;
+
+      let noteText =
+        adjustNote.trim() ||
+        (adjustType === 'IN'
+          ? 'Kulakan / Restock masuk'
+          : adjustType === 'OUT'
+          ? 'Stok keluar manual'
+          : 'Koreksi stok');
+
+      if (adjustType === 'IN' && parsedNewCost !== null) {
+        noteText = `${noteText} (Kulak @ ${formatRupiah(parsedNewCost)})`;
+      }
+
       const { error } = await supabase.rpc('adjust_product_stock', {
         p_product_id: adjustProduct.id,
         p_delta: delta,
         p_type: adjustType,
-        p_note:
-          adjustNote.trim() ||
-          (adjustType === 'IN' ? 'Restock masuk' : adjustType === 'OUT' ? 'Stok keluar manual' : 'Koreksi stok'),
+        p_note: noteText,
       });
       if (error) throw error;
+
+      // Update harga kulak / harga jual jika diisi saat kulakan masuk
+      if (adjustType === 'IN' && (parsedNewCost !== null || parsedNewSell !== null)) {
+        const updates: Partial<Product> = {};
+        if (parsedNewCost !== null) {
+          if (adjustPriceMode === 'average' && adjustProduct.stock > 0 && adjustProduct.cost_price > 0) {
+            const totalUnits = adjustProduct.stock + qty;
+            updates.cost_price = Math.round(
+              (adjustProduct.stock * adjustProduct.cost_price + qty * parsedNewCost) / totalUnits
+            );
+          } else {
+            updates.cost_price = parsedNewCost;
+          }
+        }
+        if (parsedNewSell !== null) {
+          updates.sell_price = parsedNewSell;
+        }
+        const { error: priceErr } = await supabase
+          .from('products')
+          .update(updates)
+          .eq('id', adjustProduct.id);
+        if (priceErr) throw priceErr;
+      }
+
       setAdjustProduct(null);
       setAdjustQty('1');
+      setAdjustCostPrice('');
+      setAdjustSellPrice('');
       setAdjustNote('');
       await loadProducts();
     } catch (err) {
@@ -240,7 +288,7 @@ export function ProductsPage() {
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900">Stok Mobil Diecast</h1>
           <p className="text-sm text-slate-500">
-            Kelola daftar Hot Wheels, harga modal/jual, dan mutasi stok.
+            Kelola daftar Hot Wheels, harga kulak/jual, margin profit, dan mutasi stok.
           </p>
         </div>
         <button
@@ -308,8 +356,9 @@ export function ProductsPage() {
                 <tr>
                   <th className="px-4 py-3 font-semibold">Mobil</th>
                   <th className="px-4 py-3 font-semibold">Seri &amp; Kondisi</th>
-                  <th className="px-4 py-3 font-semibold text-right">Modal</th>
+                  <th className="px-4 py-3 font-semibold text-right">Harga Kulak</th>
                   <th className="px-4 py-3 font-semibold text-right">Harga Jual</th>
+                  <th className="px-4 py-3 font-semibold text-right">Margin</th>
                   <th className="px-4 py-3 font-semibold text-center">Stok</th>
                   <th className="px-4 py-3 font-semibold text-right">Aksi</th>
                 </tr>
@@ -343,11 +392,31 @@ export function ProductsPage() {
                       <div className="font-semibold text-slate-800">{p.series}</div>
                       <div className="text-xs text-slate-500">{p.condition}</div>
                     </td>
-                    <td className="px-4 py-3 text-right text-slate-500">
-                      {formatRupiah(p.cost_price)}
+                    <td className="px-4 py-3 text-right text-slate-600">
+                      {p.cost_price > 0 ? (
+                        formatRupiah(p.cost_price)
+                      ) : (
+                        <span className="text-xs text-slate-400 italic">Belum diisi</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right font-bold text-slate-900">
                       {formatRupiah(p.sell_price)}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {p.cost_price > 0 ? (
+                        <span
+                          className={`text-xs font-bold ${
+                            p.sell_price - p.cost_price >= 0
+                              ? 'text-emerald-600'
+                              : 'text-red-600'
+                          }`}
+                        >
+                          {p.sell_price - p.cost_price >= 0 ? '+' : ''}
+                          {formatRupiah(p.sell_price - p.cost_price)}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-300">-</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span
@@ -369,9 +438,12 @@ export function ProductsPage() {
                             setAdjustProduct(p);
                             setAdjustType('IN');
                             setAdjustQty('1');
+                            setAdjustCostPrice(p.cost_price > 0 ? String(p.cost_price) : '');
+                            setAdjustSellPrice(String(p.sell_price));
+                            setAdjustPriceMode('average');
                             setAdjustNote('');
                           }}
-                          title="Restock / Kurangi Stok"
+                          title="Kulakan / Atur Stok"
                           className="p-2 rounded-lg text-blue-600 hover:bg-blue-50 cursor-pointer"
                         >
                           <ArrowDownUp className="w-4 h-4" />
@@ -507,14 +579,14 @@ export function ProductsPage() {
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Harga Modal (Rp)
+                    Harga Kulak (Rp)
                   </label>
                   <input
                     type="number"
                     min="0"
                     value={form.cost_price}
                     onChange={(e) => setForm({ ...form, cost_price: e.target.value })}
-                    placeholder="25000"
+                    placeholder="15000"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
                   />
                 </div>
@@ -528,7 +600,7 @@ export function ProductsPage() {
                     required
                     value={form.sell_price}
                     onChange={(e) => setForm({ ...form, sell_price: e.target.value })}
-                    placeholder="45000"
+                    placeholder="20000"
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
                   />
                 </div>
@@ -631,7 +703,7 @@ export function ProductsPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-slate-900">Atur Stok Manual</h3>
+              <h3 className="font-bold text-slate-900">Kulakan / Atur Stok</h3>
               <button
                 onClick={() => setAdjustProduct(null)}
                 className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
@@ -639,10 +711,12 @@ export function ProductsPage() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="text-sm bg-slate-50 rounded-xl p-3 border border-slate-100">
+            <div className="text-sm bg-slate-50 rounded-xl p-3 border border-slate-100 space-y-0.5">
               <div className="font-bold text-slate-900">{adjustProduct.name}</div>
-              <div className="text-xs text-slate-500 mt-0.5">
+              <div className="text-xs text-slate-500">
                 Stok saat ini: <strong className="text-slate-800">{adjustProduct.stock} pcs</strong>
+                {' • '}Kulak: <strong className="text-slate-800">{formatRupiah(adjustProduct.cost_price)}</strong>
+                {' • '}Jual: <strong className="text-slate-800">{formatRupiah(adjustProduct.sell_price)}</strong>
               </div>
             </div>
 
@@ -657,7 +731,7 @@ export function ProductsPage() {
                       : 'border-slate-200 text-slate-600'
                   }`}
                 >
-                  + Tambah Stok (Masuk)
+                  + Kulakan / Restock
                 </button>
                 <button
                   type="button"
@@ -673,7 +747,7 @@ export function ProductsPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Jumlah</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Jumlah (pcs)</label>
                 <input
                   type="number"
                   min="1"
@@ -684,6 +758,64 @@ export function ProductsPage() {
                 />
               </div>
 
+              {adjustType === 'IN' && (
+                <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Harga Kulak Baru (Rp)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={adjustCostPrice}
+                        onChange={(e) => setAdjustCostPrice(e.target.value)}
+                        placeholder="15000"
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Harga Jual Baru (Rp)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={adjustSellPrice}
+                        onChange={(e) => setAdjustSellPrice(e.target.value)}
+                        placeholder="20000"
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-sm"
+                      />
+                    </div>
+                  </div>
+
+                  {adjustProduct.stock > 0 && adjustProduct.cost_price > 0 && (
+                    <div className="flex items-center gap-3 text-[11px] text-slate-600">
+                      <label className="inline-flex items-center gap-1 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="priceMode"
+                          checked={adjustPriceMode === 'average'}
+                          onChange={() => setAdjustPriceMode('average')}
+                          className="accent-emerald-600"
+                        />
+                        <span>Hitung rata-rata kulak</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="priceMode"
+                          checked={adjustPriceMode === 'replace'}
+                          onChange={() => setAdjustPriceMode('replace')}
+                          className="accent-emerald-600"
+                        />
+                        <span>Ganti ke harga baru</span>
+                      </label>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Keterangan
@@ -692,7 +824,7 @@ export function ProductsPage() {
                   type="text"
                   value={adjustNote}
                   onChange={(e) => setAdjustNote(e.target.value)}
-                  placeholder="Contoh: Restock dari gantungan / terjual offline"
+                  placeholder="Contoh: Kulakan dari gantungan / supplier baru"
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
                 />
               </div>

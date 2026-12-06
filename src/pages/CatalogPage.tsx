@@ -5,7 +5,6 @@ import {
   Car,
   CheckCircle2,
   Filter,
-  Lock,
   MessageCircle,
   Search,
   ShoppingBag,
@@ -13,6 +12,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { HotWheelsFooter } from '../components/HotWheelsFooter';
 import { StoreLogo } from '../components/StoreLogo';
 import { SupabaseSetupBanner } from '../components/SupabaseSetupBanner';
 import { useStore } from '../contexts/StoreContext';
@@ -178,15 +178,6 @@ export function CatalogPage() {
                 </span>
               )}
             </button>
-
-            <Link
-              to="/admin"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-100 text-sm font-medium transition"
-              title="Masuk Admin Dashboard"
-            >
-              <Lock className="w-4 h-4" />
-              <span className="hidden md:inline">Admin</span>
-            </Link>
           </div>
         </div>
       </header>
@@ -446,15 +437,8 @@ export function CatalogPage() {
         )}
       </main>
 
-      {/* Footer */}
-      <footer className="bg-white border-t border-slate-200 py-6 mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
-          <p>
-            © {new Date().getFullYear()} <strong className="text-slate-700">{settings.store_name}</strong>. {settings.tagline}.
-          </p>
-          <p>{settings.address}</p>
-        </div>
-      </footer>
+      {/* Animated Hot Wheels Theme Footer */}
+      <HotWheelsFooter />
 
       {/* Product Detail Modal */}
       {selectedProduct && (
